@@ -240,6 +240,78 @@ test("a failed save keeps its message when the next user's counts can't load", a
   await expect(status).toContainText("Could not load saved counts");
 });
 
+test("recovery reloads the user list once, then shows an error", async ({ page, request }) => {
+  const alice = await addUser(request, "Alice");
+  const bob = await addUser(request, "Bob");
+  await openAs(page, alice);
+
+  // Bob is listed but the server says he doesn't exist: retrying would loop.
+  await page.route(`**/api/users/${bob.id}/sessions`, (route) =>
+    route.fulfill({ status: 404, json: { error: "User not found" } }),
+  );
+  let userListLoads = 0;
+  page.on("request", (req) => {
+    if (req.method() === "GET" && new URL(req.url()).pathname === "/api/users") userListLoads++;
+  });
+  await page.locator("#count-5000").fill("1");
+  await request.delete(`/api/users/${alice.id}`);
+  await page.getByRole("button", { name: "Save count" }).click();
+
+  const status = page.locator("#status");
+  await expect(status).toContainText("Your count is still here");
+  await expect(status).toContainText("Could not load saved counts: User not found");
+  await sleep(300); // give a loop time to show itself
+  expect(userListLoads).toBe(1);
+});
+
+test("a save that worked still says so when the list can't reload", async ({ page, request }) => {
+  const alice = await addUser(request, "Alice");
+  await addUser(request, "Bob");
+  await openAs(page, alice);
+
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  await page.route(`**/api/users/${alice.id}/sessions`, async (route) => {
+    if (route.request().method() === "POST") {
+      await gate; // hold the save so the locked controls can be checked
+      await route.continue();
+    } else {
+      await route.abort(); // the list reload after the save fails
+    }
+  });
+  await page.locator("#count-5000").fill("2");
+  await page.locator("#label-input").fill("Float");
+  await page.getByRole("button", { name: "Save count" }).click();
+  await expect(page.locator("#user-select")).toBeDisabled();
+  await expect(page.locator("#new-user-btn")).toBeDisabled();
+  await expect(page.locator("#delete-user-btn")).toBeDisabled();
+  release();
+
+  const status = page.locator("#status");
+  await expect(status).toContainText('Saved "Float".');
+  await expect(status).toContainText("The saved counts list could not be reloaded");
+  await expect(page.locator("#count-5000")).toHaveValue("");
+  await expect(page.locator("#user-select")).toBeEnabled();
+});
+
+test("deleting a count already deleted elsewhere removes it from the list", async ({
+  page,
+  request,
+}) => {
+  const alice = await addUser(request, "Alice");
+  const session = await addCount(request, alice.id, "Float", { 1000: 1 });
+  await openAs(page, alice);
+
+  const items = page.locator(".history-item");
+  await expect(items).toHaveCount(1);
+  await request.delete(`/api/sessions/${session.id}`);
+  await items.first().getByRole("button", { name: "Delete" }).click();
+  await page.locator("#confirm-dialog").getByRole("button", { name: "Delete count" }).click();
+
+  await expect(items).toHaveCount(0);
+  await expect(page.locator("#status")).toHaveText('Deleted "Float".');
+});
+
 test("count input errors don't erase other messages", async ({ page, request }) => {
   const alice = await addUser(request, "Alice");
   const bob = await addUser(request, "Bob");

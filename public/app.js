@@ -29,9 +29,6 @@ const state = {
   // saved count was deleted elsewhere): switching users then keeps it.
   // Any fillForm() call (save, Clear, Edit) turns it off again.
   keepSheet: false,
-  // True while recoverFromMissingUser reloads the user list, so a second
-  // "not found" during that reload shows an error instead of looping.
-  recovering: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -200,58 +197,67 @@ async function saveCount(event) {
   if (!valid || !state.userId) return;
   const typedLabel = $("label-input").value;
   const label = typedLabel.trim() || defaultLabel();
+  // The user controls are locked while saving (see renderUsers), so the
+  // selected user can't change under the save or its recovery.
   state.saving = true;
   updateSaveButton();
+  renderUsers();
   try {
-    if (state.editingId) {
-      await api("PUT", `/api/sessions/${state.editingId}`, { label, counts });
-      setStatus(`Updated "${label}".`);
-    } else {
-      await api("POST", `/api/users/${state.userId}/sessions`, { label, counts });
-      setStatus(`Saved "${label}".`);
+    try {
+      if (state.editingId) {
+        await api("PUT", `/api/sessions/${state.editingId}`, { label, counts });
+        setStatus(`Updated "${label}".`);
+      } else {
+        await api("POST", `/api/users/${state.userId}/sessions`, { label, counts });
+        setStatus(`Saved "${label}".`);
+      }
+    } catch (err) {
+      if (err.status === 404) await keepUnsavedCount(counts, typedLabel);
+      else setStatus(err.message, true);
+      return;
     }
     setEditing(null);
     fillForm();
-    await loadSessions();
-  } catch (err) {
-    if (err.status === 404) {
-      // The user, or the saved count being edited, was deleted elsewhere.
-      // Keep what was typed as a new, unsaved count that survives switching
-      // users, then refresh the user list.
-      const userId = state.userId;
-      const wasEditing = Boolean(state.editingId);
-      setEditing(null);
-      state.keepSheet = true;
-      const recovered = await recoverFromMissingUser({
-        message: null,
-        // An edit can 404 because only the count was deleted: stay on the
-        // same user if they still exist.
-        preferId: wasEditing ? userId : null,
-        failurePrefix: "Your count is still here, but",
-      });
-      fillForm(counts, typedLabel);
-      state.keepSheet = true;
-      if (recovered) {
-        if (state.userId && state.userId === userId) {
-          showRecoveryMessage(
-            "That saved count was deleted elsewhere. Your changes are still here: choose Save count to save them as a new count.",
-          );
-        } else if (state.userId) {
-          showRecoveryMessage(
-            "That user no longer exists. Your count is still here: choose a user and save it.",
-          );
-        } else {
-          showRecoveryMessage(
-            "That user no longer exists. Your count is still here: add a user, then save it.",
-          );
-        }
-      }
-    } else {
-      setStatus(err.message, true);
-    }
+    // The count is saved now: a failed list reload must not look like a
+    // failed save (which could lead to saving it twice).
+    await reloadSessionsAfterChange();
   } finally {
     state.saving = false;
     updateSaveButton();
+    renderUsers();
+  }
+}
+
+// A save got "not found": the user, or the saved count being edited, was
+// deleted elsewhere. Keep what was typed as a new, unsaved count that
+// survives switching users, then refresh the user list.
+async function keepUnsavedCount(counts, typedLabel) {
+  const userId = state.userId;
+  const wasEditing = Boolean(state.editingId);
+  setEditing(null);
+  state.keepSheet = true;
+  const recovered = await recoverFromMissingUser({
+    message: null,
+    // An edit can 404 because only the count was deleted: stay on the
+    // same user if they still exist.
+    preferId: wasEditing ? userId : null,
+    failurePrefix: "Your count is still here, but",
+  });
+  fillForm(counts, typedLabel);
+  state.keepSheet = true;
+  if (!recovered) return;
+  if (state.userId && state.userId === userId) {
+    showRecoveryMessage(
+      "That saved count was deleted elsewhere. Your changes are still here: choose Save count to save them as a new count.",
+    );
+  } else if (state.userId) {
+    showRecoveryMessage(
+      "That user no longer exists. Your count is still here: choose a user and save it.",
+    );
+  } else {
+    showRecoveryMessage(
+      "That user no longer exists. Your count is still here: add a user, then save it.",
+    );
   }
 }
 
@@ -273,18 +279,25 @@ function renderUsers() {
     select.append(opt);
   }
   select.value = state.userId || "";
-  select.disabled = state.users.length === 0 || state.deletingUser;
-  $("delete-user-btn").disabled = !state.userId || state.deletingUser;
+  // Locked while a user is being deleted or a count saved, so the selected
+  // user can't change underneath either.
+  const locked = state.deletingUser || state.saving;
+  select.disabled = state.users.length === 0 || locked;
+  $("delete-user-btn").disabled = !state.userId || locked;
+  $("new-user-btn").disabled = locked;
 }
 
-async function loadUsers(preferId) {
+// options.recovering is passed on to selectUser (see there).
+async function loadUsers(preferId, options) {
   state.users = await api("GET", "/api/users");
   const wanted = preferId || localStorage.getItem(LAST_USER_KEY);
   const found = state.users.find((u) => u.id === wanted);
-  await selectUser(found ? found.id : state.users[0]?.id || null);
+  await selectUser(found ? found.id : state.users[0]?.id || null, options);
 }
 
-async function selectUser(id) {
+// recovering: true when called from recoverFromMissingUser, so a second
+// "not found" shows an error instead of starting another reload.
+async function selectUser(id, { recovering = false } = {}) {
   state.userId = id;
   // Clear the old user's list now, so it is never shown (or edited,
   // deleted or counted) under the new user while their list loads.
@@ -299,9 +312,7 @@ async function selectUser(id) {
     await loadSessions();
   } catch (err) {
     if (id !== state.userId) return;
-    // During a recovery, a second "not found" falls through to the error
-    // below rather than starting another reload.
-    if (err.status === 404 && !state.recovering) {
+    if (err.status === 404 && !recovering) {
       await recoverFromMissingUser();
       return;
     }
@@ -323,16 +334,13 @@ async function recoverFromMissingUser({
   failurePrefix = "That user no longer exists, and",
 } = {}) {
   if (!preferId) localStorage.removeItem(LAST_USER_KEY);
-  state.recovering = true;
   try {
-    await loadUsers(preferId);
+    await loadUsers(preferId, { recovering: true });
   } catch (err) {
     state.sessionsStatus = "error";
     renderHistory();
     setStatus(`${failurePrefix} the user list could not be reloaded: ${err.message}`, true);
     return false;
-  } finally {
-    state.recovering = false;
   }
   if (message) showRecoveryMessage(message);
   return true;
@@ -557,14 +565,39 @@ async function deleteSession(session) {
   if (!ok) return;
   try {
     await api("DELETE", `/api/sessions/${session.id}`);
-    if (state.editingId === session.id) {
-      setEditing(null);
-      fillForm();
+  } catch (err) {
+    // "Not found" means it was already deleted elsewhere: same result.
+    if (err.status !== 404) {
+      setStatus(err.message, true);
+      return;
     }
-    setStatus(`Deleted "${displayLabel(session)}".`);
+  }
+  if (state.editingId === session.id) {
+    setEditing(null);
+    fillForm();
+  }
+  setStatus(`Deleted "${displayLabel(session)}".`);
+  await reloadSessionsAfterChange();
+}
+
+// Reloads the list after a save or delete has gone through. If that fails,
+// the error is added to the "Saved"/"Deleted" message instead of replacing it.
+async function reloadSessionsAfterChange() {
+  const userId = state.userId;
+  const done = $("status").textContent;
+  try {
     await loadSessions();
   } catch (err) {
-    setStatus(err.message, true);
+    if (userId !== state.userId) return;
+    if (err.status === 404) {
+      await recoverFromMissingUser({
+        message: `${done} That user has since been deleted elsewhere, so the user list was refreshed.`,
+      });
+      return;
+    }
+    state.sessionsStatus = "error";
+    renderHistory();
+    setStatus(`${done} The saved counts list could not be reloaded: ${err.message}`, true);
   }
 }
 

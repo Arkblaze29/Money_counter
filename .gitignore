@@ -1,3 +1,7 @@
 node_modules/
 data/
 *.msi
+
+# Claude Code files (kept locally, not in the repo)
+CLAUDE.md
+.claude/

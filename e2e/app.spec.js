@@ -132,6 +132,7 @@ test("picking a user deleted in another tab refreshes the list", async ({ page, 
 test("saving for a user deleted elsewhere keeps the typed count", async ({ page, request }) => {
   const alice = await addUser(request, "Alice");
   await addUser(request, "Bob");
+  const carol = await addUser(request, "Carol");
   await openAs(page, alice);
 
   await page.locator("#count-5000").fill("3");
@@ -139,10 +140,104 @@ test("saving for a user deleted elsewhere keeps the typed count", async ({ page,
   await request.delete(`/api/users/${alice.id}`);
   await page.getByRole("button", { name: "Save count" }).click();
 
-  await expect(page.locator("#status")).toContainText("Your count is still here");
-  await expect(page.locator("#user-select option")).toHaveText(["Bob"]);
+  await expect(page.locator("#status")).toHaveText(
+    "That user no longer exists. Your count is still here: choose a user and save it.",
+  );
+  await expect(page.locator("#user-select option")).toHaveText(["Bob", "Carol"]);
   await expect(page.locator("#count-5000")).toHaveValue("3");
   await expect(page.locator("#label-input")).toHaveValue("Evening");
+
+  // Doing what the message says must not lose the count.
+  await page.locator("#user-select").selectOption(carol.id);
+  await expect(page.locator("#history-empty")).toHaveText(/No saved counts yet/);
+  await expect(page.locator("#count-5000")).toHaveValue("3");
+  await page.getByRole("button", { name: "Save count" }).click();
+  await expect(page.locator("#status")).toHaveText('Saved "Evening".');
+  await expect(page.locator(".history-item")).toHaveCount(1);
+  await expect(page.locator("#count-5000")).toHaveValue("");
+});
+
+test("saving for the last user, deleted elsewhere, keeps the count for a new user", async ({
+  page,
+  request,
+}) => {
+  const alice = await addUser(request, "Alice");
+  await openAs(page, alice);
+
+  await page.locator("#count-1000").fill("4");
+  await request.delete(`/api/users/${alice.id}`);
+  await page.getByRole("button", { name: "Save count" }).click();
+  await expect(page.locator("#status")).toHaveText(
+    "That user no longer exists. Your count is still here: add a user, then save it.",
+  );
+
+  await page.getByRole("button", { name: "New user" }).click();
+  await page.locator("#new-user-name").fill("Dana");
+  await page.getByRole("button", { name: "Add user" }).click();
+  await expect(page.locator("#user-select option")).toHaveText(["Dana"]);
+  await expect(page.locator("#count-1000")).toHaveValue("4");
+});
+
+test("updating a count deleted elsewhere keeps the changes as a new count", async ({
+  page,
+  request,
+}) => {
+  const alice = await addUser(request, "Alice");
+  const session = await addCount(request, alice.id, "Float", { 1000: 1 });
+  await openAs(page, alice);
+
+  await page.locator(".history-item").getByRole("button", { name: "Edit" }).click();
+  await page.locator("#count-1000").fill("2");
+  await request.delete(`/api/sessions/${session.id}`);
+  await page.getByRole("button", { name: "Update count" }).click();
+
+  await expect(page.locator("#status")).toHaveText(
+    "That saved count was deleted elsewhere. Your changes are still here: choose Save count to save them as a new count.",
+  );
+  await expect(page.locator("#user-select")).toHaveValue(alice.id);
+  await expect(page.locator("#sheet-title")).toHaveText("New count");
+  await expect(page.locator("#count-1000")).toHaveValue("2");
+  await expect(page.locator(".history-item")).toHaveCount(0);
+});
+
+test("updating a count whose user was deleted elsewhere leaves edit mode", async ({
+  page,
+  request,
+}) => {
+  const alice = await addUser(request, "Alice");
+  await addUser(request, "Bob");
+  await addCount(request, alice.id, "Float", { 1000: 1 });
+  await openAs(page, alice);
+
+  await page.locator(".history-item").getByRole("button", { name: "Edit" }).click();
+  await page.locator("#count-1000").fill("2");
+  await request.delete(`/api/users/${alice.id}`);
+  await page.getByRole("button", { name: "Update count" }).click();
+
+  await expect(page.locator("#status")).toHaveText(
+    "That user no longer exists. Your count is still here: choose a user and save it.",
+  );
+  await expect(page.locator("#user-select option")).toHaveText(["Bob"]);
+  await expect(page.locator("#sheet-title")).toHaveText("New count");
+  await expect(page.locator("#count-1000")).toHaveValue("2");
+});
+
+test("a failed save keeps its message when the next user's counts can't load", async ({
+  page,
+  request,
+}) => {
+  const alice = await addUser(request, "Alice");
+  const bob = await addUser(request, "Bob");
+  await openAs(page, alice);
+
+  await page.route(`**/api/users/${bob.id}/sessions`, (route) => route.abort());
+  await page.locator("#count-5000").fill("1");
+  await request.delete(`/api/users/${alice.id}`);
+  await page.getByRole("button", { name: "Save count" }).click();
+
+  const status = page.locator("#status");
+  await expect(status).toContainText("Your count is still here");
+  await expect(status).toContainText("Could not load saved counts");
 });
 
 test("count input errors don't erase other messages", async ({ page, request }) => {

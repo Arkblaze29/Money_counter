@@ -29,6 +29,17 @@ test("sessionTotal sums every line exactly, even with coins", () => {
   assert.equal(sessionTotal({}), 0);
 });
 
+test("old saved counts with removed denominations ($10000, 5c) leave them out", () => {
+  // Counts saved before the $10000 note and 5c coin were removed may still
+  // hold those keys; they must not come back into totals or CSV exports.
+  const counts = { 1000000: 4, 5000: 1, 5: 3 };
+  assert.equal(sessionTotal(counts), 5000);
+  const row = toCSV([{ createdAt: "2026-12-06T10:00:00.000Z", label: "Old", counts }])
+    .trim()
+    .split("\r\n")[1];
+  assert.match(row, /,"?Old"?,0,0,1,0,0,0,0,0,0,0,50\.00$/);
+});
+
 test("formatSGD formats cents as dollars", () => {
   assert.equal(formatSGD(0), "$0.00");
   assert.equal(formatSGD(50), "$0.50");

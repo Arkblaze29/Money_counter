@@ -20,6 +20,8 @@ const state = {
   users: [],
   userId: null,
   sessions: [],
+  // "idle" | "loading" | "error" for the selected user's saved counts.
+  sessionsStatus: "idle",
   editingId: null,
   saving: false,
 };
@@ -228,12 +230,23 @@ async function loadUsers(preferId) {
 
 async function selectUser(id) {
   state.userId = id;
+  // Clear the old user's list now, so it is never shown (or edited,
+  // deleted or counted) under the new user while their list loads.
+  state.sessions = [];
+  state.sessionsStatus = id ? "loading" : "idle";
   if (id) localStorage.setItem(LAST_USER_KEY, id);
   setEditing(null);
   fillForm();
   setStatus("");
   renderUsers();
-  await loadSessions();
+  try {
+    await loadSessions();
+  } catch (err) {
+    if (id !== state.userId) return;
+    state.sessionsStatus = "error";
+    renderHistory();
+    setStatus(`Could not load saved counts: ${err.message}`, true);
+  }
 }
 
 function openNewUserDialog() {
@@ -279,7 +292,15 @@ function confirmAction({ title, message, confirmLabel }) {
 async function deleteUser() {
   const user = state.users.find((u) => u.id === state.userId);
   if (!user) return;
-  const count = state.sessions.length;
+  // Ask the server rather than trusting the on-screen list, which may
+  // still be loading or out of date.
+  let count;
+  try {
+    count = (await api("GET", `/api/users/${user.id}/sessions`)).length;
+  } catch (err) {
+    setStatus(`Could not check ${user.name}'s saved counts: ${err.message}`, true);
+    return;
+  }
   const ok = await confirmAction({
     title: `Delete ${user.name}?`,
     message:
@@ -307,7 +328,12 @@ async function loadSessions() {
   // a late answer for the old user must not replace the new user's list.
   if (userId !== state.userId) return;
   state.sessions = sessions;
+  state.sessionsStatus = "idle";
   renderHistory();
+}
+
+function displayLabel(session) {
+  return session.label || "Untitled count";
 }
 
 function renderHistory() {
@@ -318,6 +344,11 @@ function renderHistory() {
 
   if (!state.userId) {
     empty.textContent = "Add a user to start saving counts. Each user keeps their own history.";
+  } else if (state.sessionsStatus === "loading") {
+    empty.textContent = "Loading saved counts…";
+  } else if (state.sessionsStatus === "error") {
+    empty.textContent =
+      "Saved counts could not be loaded. Check that the server is running, then reload the page.";
   } else if (state.sessions.length === 0) {
     empty.textContent = "No saved counts yet. Fill in the sheet and choose Save count.";
   }
@@ -337,7 +368,7 @@ function renderHistory() {
     const text = document.createElement("div");
     const label = document.createElement("div");
     label.className = "history-label";
-    label.textContent = session.label || "Untitled count";
+    label.textContent = displayLabel(session);
     const date = document.createElement("div");
     date.className = "history-date";
     date.textContent = new Date(session.createdAt).toLocaleString("en-SG", {
@@ -377,7 +408,7 @@ function renderHistory() {
 async function deleteSession(session) {
   const ok = await confirmAction({
     title: "Delete saved count?",
-    message: `"${session.label}" (${formatSGD(session.total)}) will be removed. This can't be undone.`,
+    message: `"${displayLabel(session)}" (${formatSGD(session.total)}) will be removed. This can't be undone.`,
     confirmLabel: "Delete count",
   });
   if (!ok) return;
@@ -387,7 +418,7 @@ async function deleteSession(session) {
       setEditing(null);
       fillForm();
     }
-    setStatus(`Deleted "${session.label}".`);
+    setStatus(`Deleted "${displayLabel(session)}".`);
     await loadSessions();
   } catch (err) {
     setStatus(err.message, true);

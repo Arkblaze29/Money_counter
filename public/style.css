@@ -465,4 +465,36 @@ dialog h2 {
   .swatch {
     width: 1.6rem;
   }
+  /* Centre the coin under the narrower note band. */
+  .swatch.coin {
+    margin: 0 0.25rem;
+  }
+}
+
+/* Very narrow phones (360px and below): the fixed count and amount
+   columns would otherwise leave the first column too little room. */
+@media (max-width: 23rem) {
+  .grid th {
+    font-size: 0.8125rem;
+  }
+  .grid .col-count {
+    width: 4.5rem;
+  }
+  .count-input {
+    width: 4rem;
+  }
+  .grid .col-amount {
+    width: 5.75rem;
+  }
+  .denom {
+    gap: 0.5rem;
+  }
+  .swatch {
+    width: 1.1rem;
+  }
+  .swatch.coin {
+    width: 0.8rem;
+    height: 0.8rem;
+    margin: 0 0.15rem;
+  }
 }

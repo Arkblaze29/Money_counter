@@ -1,6 +1,8 @@
 node_modules/
 data/
 *.msi
+test-results/
+playwright-report/
 
 # Claude Code files (kept locally, not in the repo)
 CLAUDE.md

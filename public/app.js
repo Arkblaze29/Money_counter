@@ -24,6 +24,10 @@ const state = {
   sessionsStatus: "idle",
   editingId: null,
   saving: false,
+  deletingUser: false,
+  // True while the status line shows the "counts must be whole numbers"
+  // message, so recalc() clears only that one and not other errors.
+  inputErrorShown: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -42,7 +46,11 @@ async function api(method, url, body) {
   });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -50,6 +58,7 @@ function setStatus(message, isError = false) {
   const el = $("status");
   el.textContent = message;
   el.classList.toggle("is-error", isError);
+  state.inputErrorShown = false;
 }
 
 // ---------- denomination grid ----------
@@ -140,8 +149,12 @@ function recalc() {
   $("coins-total").textContent = formatSGD(coins);
   $("grand-total").textContent = formatSGD(notes + coins);
   updateSaveButton();
-  if (!valid) setStatus("Counts must be whole numbers, 0 or more.", true);
-  else if ($("status").classList.contains("is-error")) setStatus("");
+  if (!valid) {
+    setStatus("Counts must be whole numbers, 0 or more.", true);
+    state.inputErrorShown = true;
+  } else if (state.inputErrorShown) {
+    setStatus("");
+  }
   return { counts, valid };
 }
 
@@ -218,7 +231,7 @@ function renderUsers() {
   }
   select.value = state.userId || "";
   select.disabled = state.users.length === 0;
-  $("delete-user-btn").disabled = !state.userId;
+  $("delete-user-btn").disabled = !state.userId || state.deletingUser;
 }
 
 async function loadUsers(preferId) {
@@ -243,9 +256,25 @@ async function selectUser(id) {
     await loadSessions();
   } catch (err) {
     if (id !== state.userId) return;
+    let error = err;
+    if (err.status === 404) {
+      // The user was deleted elsewhere (e.g. another tab): refresh the list
+      // and pick someone who still exists instead of blaming the server.
+      localStorage.removeItem(LAST_USER_KEY);
+      try {
+        await loadUsers();
+        // Don't hide an error from loading the newly picked user's counts.
+        if (state.sessionsStatus !== "error") {
+          setStatus("That user no longer exists, so the user list was refreshed.", true);
+        }
+        return;
+      } catch (reloadErr) {
+        error = reloadErr;
+      }
+    }
     state.sessionsStatus = "error";
     renderHistory();
-    setStatus(`Could not load saved counts: ${err.message}`, true);
+    setStatus(`Could not load saved counts: ${error.message}`, true);
   }
 }
 
@@ -263,12 +292,20 @@ async function createUser(event) {
     $("new-user-error").textContent = "Enter a name.";
     return;
   }
+  let user;
   try {
-    const user = await api("POST", "/api/users", { name });
-    $("new-user-dialog").close();
+    user = await api("POST", "/api/users", { name });
+  } catch (err) {
+    // The dialog is still open, so the error shows next to the name.
+    $("new-user-error").textContent = err.message;
+    return;
+  }
+  $("new-user-dialog").close();
+  try {
     await loadUsers(user.id);
   } catch (err) {
-    $("new-user-error").textContent = err.message;
+    // The dialog is closed now; report on the page instead.
+    setStatus(`Added ${user.name}, but the user list could not be reloaded: ${err.message}`, true);
   }
 }
 
@@ -289,9 +326,23 @@ function confirmAction({ title, message, confirmLabel }) {
   });
 }
 
+// Only one delete at a time: the saved-count check below is async, so a
+// second click could otherwise start another delete before the dialog opens.
 async function deleteUser() {
+  if (state.deletingUser) return;
   const user = state.users.find((u) => u.id === state.userId);
   if (!user) return;
+  state.deletingUser = true;
+  $("delete-user-btn").disabled = true;
+  try {
+    await confirmAndDeleteUser(user);
+  } finally {
+    state.deletingUser = false;
+    $("delete-user-btn").disabled = !state.userId;
+  }
+}
+
+async function confirmAndDeleteUser(user) {
   // Ask the server rather than trusting the on-screen list, which may
   // still be loading or out of date.
   let count;

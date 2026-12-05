@@ -471,7 +471,7 @@ dialog h2 {
   }
 }
 
-/* Very narrow phones (360px and below): the fixed count and amount
+/* Very narrow phones (23rem = 368px at the default font size, and below): the fixed count and amount
    columns would otherwise leave the first column too little room. */
 @media (max-width: 23rem) {
   .grid th {

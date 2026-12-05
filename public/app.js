@@ -1,7 +1,6 @@
 // Money Counter front end. Plain DOM + fetch; all amounts are integer cents.
 
 const BAND_COLOURS = {
-  1000000: "var(--n10000)",
   100000: "var(--n1000)",
   10000: "var(--n100)",
   5000: "var(--n50)",
@@ -12,7 +11,6 @@ const BAND_COLOURS = {
   50: "var(--silver)",
   20: "var(--silver)",
   10: "var(--silver)",
-  5: "var(--silver)",
 };
 
 const LAST_USER_KEY = "money-counter:last-user";
@@ -254,10 +252,35 @@ async function createUser(event) {
   }
 }
 
+// In-page replacement for window.confirm(), which some embedded browsers
+// block. Resolves true only if the destructive button was pressed;
+// Cancel, Escape and closing the dialog all resolve false.
+function confirmAction({ title, message, confirmLabel }) {
+  const dialog = $("confirm-dialog");
+  $("confirm-title").textContent = title;
+  $("confirm-message").textContent = message;
+  $("confirm-ok").textContent = confirmLabel;
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {
+      once: true,
+    });
+  });
+}
+
 async function deleteUser() {
   const user = state.users.find((u) => u.id === state.userId);
   if (!user) return;
-  const ok = confirm(`Delete ${user.name} and all of their saved counts? This can't be undone.`);
+  const count = state.sessions.length;
+  const ok = await confirmAction({
+    title: `Delete ${user.name}?`,
+    message:
+      count === 0
+        ? "This user has no saved counts. This can't be undone."
+        : `This also deletes their ${count} saved ${count === 1 ? "count" : "counts"}. This can't be undone.`,
+    confirmLabel: "Delete user",
+  });
   if (!ok) return;
   try {
     await api("DELETE", `/api/users/${user.id}`);
@@ -345,7 +368,12 @@ function renderHistory() {
 }
 
 async function deleteSession(session) {
-  if (!confirm(`Delete "${session.label}"? This can't be undone.`)) return;
+  const ok = await confirmAction({
+    title: "Delete saved count?",
+    message: `"${session.label}" (${formatSGD(session.total)}) will be removed. This can't be undone.`,
+    confirmLabel: "Delete count",
+  });
+  if (!ok) return;
   try {
     await api("DELETE", `/api/sessions/${session.id}`);
     if (state.editingId === session.id) {

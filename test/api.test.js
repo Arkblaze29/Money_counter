@@ -43,7 +43,7 @@ async function api(method, url, body) {
 
 test("full flow: users, sessions, isolation, CSV, persistence", async () => {
   const denoms = await api("GET", "/api/denominations");
-  assert.equal(denoms.json.length, 12);
+  assert.equal(denoms.json.length, 10);
 
   // Users
   const alice = (await api("POST", "/api/users", { name: "  Alice " })).json;

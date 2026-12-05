@@ -9,7 +9,6 @@
   --danger: #a3302a;
 
   /* Portrait-series note colours and coin metals */
-  --n10000: #b8902c;
   --n1000: #6b4a9a;
   --n100: #d9822b;
   --n50: #2d6cb5;
@@ -135,6 +134,15 @@ select {
 
 .btn-danger {
   color: var(--danger);
+}
+
+.btn-destructive {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.btn-destructive:hover {
+  background: #86241f;
 }
 
 .btn[aria-disabled="true"],
@@ -411,6 +419,11 @@ dialog::backdrop {
 
 dialog h2 {
   margin-bottom: 1rem;
+}
+
+.confirm-message {
+  margin: 0 0 1.25rem;
+  overflow-wrap: anywhere;
 }
 
 .error {

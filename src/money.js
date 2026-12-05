@@ -1,7 +1,6 @@
 // Pure money logic. All amounts are integer cents so coin totals stay exact.
 
 const DENOMINATIONS = [
-  { cents: 1000000, label: "$10000", kind: "note" },
   { cents: 100000, label: "$1000", kind: "note" },
   { cents: 10000, label: "$100", kind: "note" },
   { cents: 5000, label: "$50", kind: "note" },
@@ -12,7 +11,6 @@ const DENOMINATIONS = [
   { cents: 50, label: "50c", kind: "coin" },
   { cents: 20, label: "20c", kind: "coin" },
   { cents: 10, label: "10c", kind: "coin" },
-  { cents: 5, label: "5c", kind: "coin" },
 ];
 
 const MAX_COUNT = 10_000_000;

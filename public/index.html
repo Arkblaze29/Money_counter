@@ -101,5 +101,21 @@
         </div>
       </form>
     </dialog>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="actions">
+          <button
+            type="submit"
+            value="confirm"
+            id="confirm-ok"
+            class="btn btn-destructive"
+          ></button>
+          <button type="submit" value="cancel" class="btn btn-quiet" autofocus>Cancel</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

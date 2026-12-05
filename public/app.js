@@ -25,9 +25,6 @@ const state = {
   editingId: null,
   saving: false,
   deletingUser: false,
-  // True while the status line shows the "counts must be whole numbers"
-  // message, so recalc() clears only that one and not other errors.
-  inputErrorShown: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +55,6 @@ function setStatus(message, isError = false) {
   const el = $("status");
   el.textContent = message;
   el.classList.toggle("is-error", isError);
-  state.inputErrorShown = false;
 }
 
 // ---------- denomination grid ----------
@@ -149,12 +145,11 @@ function recalc() {
   $("coins-total").textContent = formatSGD(coins);
   $("grand-total").textContent = formatSGD(notes + coins);
   updateSaveButton();
-  if (!valid) {
-    setStatus("Counts must be whole numbers, 0 or more.", true);
-    state.inputErrorShown = true;
-  } else if (state.inputErrorShown) {
-    setStatus("");
-  }
+  // Input problems get their own line, so they never overwrite (or clear)
+  // a load, save or delete message in the status line.
+  const inputError = $("input-error");
+  inputError.textContent = valid ? "" : "Counts must be whole numbers, 0 or more.";
+  inputError.hidden = valid;
   return { counts, valid };
 }
 
@@ -190,7 +185,8 @@ async function saveCount(event) {
   if (state.saving) return; // a double click must not save twice
   const { counts, valid } = recalc();
   if (!valid || !state.userId) return;
-  const label = $("label-input").value.trim() || defaultLabel();
+  const typedLabel = $("label-input").value;
+  const label = typedLabel.trim() || defaultLabel();
   state.saving = true;
   updateSaveButton();
   try {
@@ -205,7 +201,16 @@ async function saveCount(event) {
     fillForm();
     await loadSessions();
   } catch (err) {
-    setStatus(err.message, true);
+    if (err.status === 404 && !state.editingId) {
+      // The user was deleted elsewhere. Keep what was typed: switching to
+      // another user clears the sheet, so put the count back afterwards.
+      await recoverFromMissingUser(
+        "That user no longer exists. Your count is still here: pick a user and save it again.",
+      );
+      fillForm(counts, typedLabel);
+    } else {
+      setStatus(err.message, true);
+    }
   } finally {
     state.saving = false;
     updateSaveButton();
@@ -230,7 +235,7 @@ function renderUsers() {
     select.append(opt);
   }
   select.value = state.userId || "";
-  select.disabled = state.users.length === 0;
+  select.disabled = state.users.length === 0 || state.deletingUser;
   $("delete-user-btn").disabled = !state.userId || state.deletingUser;
 }
 
@@ -256,26 +261,36 @@ async function selectUser(id) {
     await loadSessions();
   } catch (err) {
     if (id !== state.userId) return;
-    let error = err;
     if (err.status === 404) {
-      // The user was deleted elsewhere (e.g. another tab): refresh the list
-      // and pick someone who still exists instead of blaming the server.
-      localStorage.removeItem(LAST_USER_KEY);
-      try {
-        await loadUsers();
-        // Don't hide an error from loading the newly picked user's counts.
-        if (state.sessionsStatus !== "error") {
-          setStatus("That user no longer exists, so the user list was refreshed.", true);
-        }
-        return;
-      } catch (reloadErr) {
-        error = reloadErr;
-      }
+      await recoverFromMissingUser();
+      return;
     }
     state.sessionsStatus = "error";
     renderHistory();
-    setStatus(`Could not load saved counts: ${error.message}`, true);
+    setStatus(`Could not load saved counts: ${err.message}`, true);
   }
+}
+
+// Called when the server says the selected user doesn't exist (deleted
+// in another tab, say): refresh the user list and pick someone who still
+// exists, instead of showing a bare "user not found".
+async function recoverFromMissingUser(
+  message = "That user no longer exists, so the user list was refreshed.",
+) {
+  localStorage.removeItem(LAST_USER_KEY);
+  try {
+    await loadUsers();
+  } catch (err) {
+    state.sessionsStatus = "error";
+    renderHistory();
+    setStatus(
+      `That user no longer exists, and the user list could not be reloaded: ${err.message}`,
+      true,
+    );
+    return;
+  }
+  // Don't hide an error from loading the newly picked user's counts.
+  if (state.sessionsStatus !== "error") setStatus(message, true);
 }
 
 function openNewUserDialog() {
@@ -312,33 +327,56 @@ async function createUser(event) {
 // In-page replacement for window.confirm(), which some embedded browsers
 // block. Resolves true only if the destructive button was pressed;
 // Cancel, Escape and closing the dialog all resolve false.
+// It answers from the button press (submit) or Escape (cancel) directly:
+// the dialog's "close" event arrives with the next rendered frame, which
+// a page that isn't being drawn (e.g. a hidden preview pane) may never get.
 function confirmAction({ title, message, confirmLabel }) {
   const dialog = $("confirm-dialog");
+  const form = dialog.querySelector("form");
   $("confirm-title").textContent = title;
   $("confirm-message").textContent = message;
   $("confirm-ok").textContent = confirmLabel;
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {
-      once: true,
-    });
+    const finish = (answer) => {
+      form.removeEventListener("submit", onSubmit);
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.removeEventListener("close", onClose);
+      if (dialog.open) dialog.close();
+      resolve(answer);
+    };
+    const onSubmit = (event) => {
+      event.preventDefault();
+      finish(event.submitter?.value === "confirm");
+    };
+    const onCancel = (event) => {
+      event.preventDefault();
+      finish(false);
+    };
+    // Fallback for any other way the dialog gets closed.
+    const onClose = () => finish(dialog.returnValue === "confirm");
+    form.addEventListener("submit", onSubmit);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.addEventListener("close", onClose);
   });
 }
 
 // Only one delete at a time: the saved-count check below is async, so a
 // second click could otherwise start another delete before the dialog opens.
+// The user dropdown is locked too, so the user being deleted can't change
+// under the dialog.
 async function deleteUser() {
   if (state.deletingUser) return;
   const user = state.users.find((u) => u.id === state.userId);
   if (!user) return;
   state.deletingUser = true;
-  $("delete-user-btn").disabled = true;
+  renderUsers();
   try {
     await confirmAndDeleteUser(user);
   } finally {
     state.deletingUser = false;
-    $("delete-user-btn").disabled = !state.userId;
+    renderUsers();
   }
 }
 
@@ -349,7 +387,8 @@ async function confirmAndDeleteUser(user) {
   try {
     count = (await api("GET", `/api/users/${user.id}/sessions`)).length;
   } catch (err) {
-    setStatus(`Could not check ${user.name}'s saved counts: ${err.message}`, true);
+    if (err.status === 404) await recoverFromMissingUser();
+    else setStatus(`Could not check ${user.name}'s saved counts: ${err.message}`, true);
     return;
   }
   const ok = await confirmAction({
@@ -366,7 +405,8 @@ async function confirmAndDeleteUser(user) {
     localStorage.removeItem(LAST_USER_KEY);
     await loadUsers();
   } catch (err) {
-    setStatus(err.message, true);
+    if (err.status === 404) await recoverFromMissingUser();
+    else setStatus(err.message, true);
   }
 }
 

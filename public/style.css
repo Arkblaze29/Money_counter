@@ -342,8 +342,13 @@ select {
 }
 
 .status.is-error,
-.error {
+.error,
+.input-error {
   color: var(--danger);
+}
+
+.input-error {
+  margin: 0 0 0.6rem;
 }
 
 /* ---------- history ---------- */

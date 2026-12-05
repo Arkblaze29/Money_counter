@@ -71,7 +71,14 @@ function buildGrid() {
     swatch.className = `swatch ${d.kind}`;
     swatch.style.setProperty("--band", BAND_COLOURS[d.cents]);
     swatch.setAttribute("aria-hidden", "true");
-    label.append(swatch, d.label + (d.kind === "note" ? " note" : " coin"));
+    // "note"/"coin" is its own span so small screens can hide it visually.
+    // Both sit in one inline span so the space between them survives flex.
+    const name = document.createElement("span");
+    const kind = document.createElement("span");
+    kind.className = "denom-kind";
+    kind.textContent = d.kind === "note" ? " note" : " coin";
+    name.append(d.label, kind);
+    label.append(swatch, name);
     nameCell.append(label);
 
     const inputCell = document.createElement("td");

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Money Counter</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Money Counter</h1>
+      <div class="user-controls">
+        <label for="user-select">Counting as</label>
+        <select id="user-select"></select>
+        <button type="button" id="new-user-btn" class="btn btn-quiet">New user</button>
+        <button type="button" id="delete-user-btn" class="btn btn-quiet btn-danger">Delete user</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="sheet" aria-labelledby="sheet-title">
+        <div class="sheet-head">
+          <h2 id="sheet-title">New count</h2>
+          <p id="editing-note" class="editing-note" hidden>
+            Editing a saved count.
+            <button type="button" id="cancel-edit-btn" class="link-btn">Stop editing</button>
+          </p>
+        </div>
+
+        <label class="field">
+          <span>Label</span>
+          <input id="label-input" type="text" maxlength="100" placeholder="e.g. Till close" autocomplete="off" />
+        </label>
+
+        <form id="count-form" novalidate>
+          <table class="grid">
+            <thead>
+              <tr>
+                <th scope="col">Denomination</th>
+                <th scope="col">How many</th>
+                <th scope="col" class="num">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="grid-body"></tbody>
+          </table>
+
+          <div class="totals">
+            <dl class="subtotals">
+              <div><dt>Notes</dt><dd id="notes-total">$0.00</dd></div>
+              <div><dt>Coins</dt><dd id="coins-total">$0.00</dd></div>
+            </dl>
+            <p class="grand">
+              <span class="grand-label">Total</span>
+              <output id="grand-total" aria-live="polite">$0.00</output>
+            </p>
+            <div class="actions">
+              <button type="submit" id="save-btn" class="btn btn-primary">Save count</button>
+              <button type="button" id="clear-btn" class="btn btn-quiet">Clear</button>
+            </div>
+            <p id="status" class="status" role="status"></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="history" aria-labelledby="history-title">
+        <div class="history-head">
+          <h2 id="history-title">Saved counts</h2>
+          <a id="export-link" class="btn btn-quiet" href="#" download>Export CSV</a>
+        </div>
+        <ol id="history-list" class="history-list"></ol>
+        <p id="history-empty" class="empty" hidden></p>
+      </section>
+    </main>
+
+    <dialog id="new-user-dialog">
+      <form method="dialog" id="new-user-form">
+        <h2>New user</h2>
+        <label class="field">
+          <span>Name</span>
+          <input id="new-user-name" type="text" maxlength="40" required autocomplete="off" />
+        </label>
+        <p id="new-user-error" class="error" role="alert"></p>
+        <div class="actions">
+          <button type="submit" value="create" class="btn btn-primary">Add user</button>
+          <button type="button" id="new-user-cancel" class="btn btn-quiet">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

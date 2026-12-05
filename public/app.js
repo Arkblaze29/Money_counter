@@ -1,0 +1,387 @@
+// Money Counter front end. Plain DOM + fetch; all amounts are integer cents.
+
+const BAND_COLOURS = {
+  1000000: "var(--n10000)",
+  100000: "var(--n1000)",
+  10000: "var(--n100)",
+  5000: "var(--n50)",
+  1000: "var(--n10)",
+  500: "var(--n5)",
+  200: "var(--n2)",
+  100: "var(--brass)",
+  50: "var(--silver)",
+  20: "var(--silver)",
+  10: "var(--silver)",
+  5: "var(--silver)",
+};
+
+const LAST_USER_KEY = "money-counter:last-user";
+
+const state = {
+  denominations: [],
+  users: [],
+  userId: null,
+  sessions: [],
+  editingId: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+// Same rules as formatSGD in src/money.js.
+function formatSGD(cents) {
+  const dollars = Math.floor(cents / 100).toLocaleString("en-US");
+  return `$${dollars}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function setStatus(message, isError = false) {
+  const el = $("status");
+  el.textContent = message;
+  el.classList.toggle("is-error", isError);
+}
+
+// ---------- denomination grid ----------
+
+function buildGrid() {
+  const body = $("grid-body");
+  body.replaceChildren();
+  let previousKind = null;
+  for (const d of state.denominations) {
+    const row = document.createElement("tr");
+    if (previousKind && d.kind !== previousKind) row.classList.add("group-start");
+    previousKind = d.kind;
+
+    const inputId = `count-${d.cents}`;
+
+    const nameCell = document.createElement("td");
+    const label = document.createElement("label");
+    label.className = "denom";
+    label.htmlFor = inputId;
+    const swatch = document.createElement("span");
+    swatch.className = `swatch ${d.kind}`;
+    swatch.style.setProperty("--band", BAND_COLOURS[d.cents]);
+    swatch.setAttribute("aria-hidden", "true");
+    label.append(swatch, d.label + (d.kind === "note" ? " note" : " coin"));
+    nameCell.append(label);
+
+    const inputCell = document.createElement("td");
+    const input = document.createElement("input");
+    input.id = inputId;
+    input.className = "count-input";
+    input.type = "number";
+    input.min = "0";
+    input.step = "1";
+    input.inputMode = "numeric";
+    input.placeholder = "0";
+    input.dataset.cents = d.cents;
+    inputCell.append(input);
+
+    const totalCell = document.createElement("td");
+    totalCell.className = "num line-total";
+    totalCell.id = `line-${d.cents}`;
+    totalCell.textContent = formatSGD(0);
+
+    row.append(nameCell, inputCell, totalCell);
+    body.append(row);
+  }
+}
+
+function countInputs() {
+  return [...document.querySelectorAll(".count-input")];
+}
+
+// Reads every input. Returns { counts, valid }.
+function readCounts() {
+  const counts = {};
+  let valid = true;
+  for (const input of countInputs()) {
+    const raw = input.value.trim();
+    const n = raw === "" ? 0 : Number(raw);
+    const ok = Number.isInteger(n) && n >= 0 && n <= 10_000_000 && !input.validity.badInput;
+    input.setAttribute("aria-invalid", ok ? "false" : "true");
+    if (!ok) valid = false;
+    counts[input.dataset.cents] = ok ? n : 0;
+  }
+  return { counts, valid };
+}
+
+function recalc() {
+  const { counts, valid } = readCounts();
+  let notes = 0;
+  let coins = 0;
+  for (const d of state.denominations) {
+    const line = d.cents * counts[d.cents];
+    const cell = $(`line-${d.cents}`);
+    cell.textContent = formatSGD(line);
+    cell.classList.toggle("has-value", line > 0);
+    if (d.kind === "note") notes += line;
+    else coins += line;
+  }
+  $("notes-total").textContent = formatSGD(notes);
+  $("coins-total").textContent = formatSGD(coins);
+  $("grand-total").textContent = formatSGD(notes + coins);
+  $("save-btn").disabled = !valid || !state.userId;
+  if (!valid) setStatus("Counts must be whole numbers, 0 or more.", true);
+  else if ($("status").classList.contains("is-error")) setStatus("");
+  return { counts, valid };
+}
+
+function fillForm(counts = {}, label = "") {
+  for (const input of countInputs()) {
+    const n = counts[input.dataset.cents] || 0;
+    input.value = n ? String(n) : "";
+  }
+  $("label-input").value = label;
+  recalc();
+}
+
+function setEditing(session) {
+  state.editingId = session ? session.id : null;
+  $("sheet-title").textContent = session ? "Edit count" : "New count";
+  $("editing-note").hidden = !session;
+  $("save-btn").textContent = session ? "Update count" : "Save count";
+  renderHistory();
+}
+
+function defaultLabel() {
+  const now = new Date();
+  return "Count " + now.toLocaleString("en-SG", { dateStyle: "medium", timeStyle: "short" });
+}
+
+async function saveCount(event) {
+  event.preventDefault();
+  const { counts, valid } = recalc();
+  if (!valid || !state.userId) return;
+  const label = $("label-input").value.trim() || defaultLabel();
+  try {
+    if (state.editingId) {
+      await api("PUT", `/api/sessions/${state.editingId}`, { label, counts });
+      setStatus(`Updated "${label}".`);
+    } else {
+      await api("POST", `/api/users/${state.userId}/sessions`, { label, counts });
+      setStatus(`Saved "${label}".`);
+    }
+    setEditing(null);
+    fillForm();
+    await loadSessions();
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+// ---------- users ----------
+
+function renderUsers() {
+  const select = $("user-select");
+  select.replaceChildren();
+  if (state.users.length === 0) {
+    const opt = document.createElement("option");
+    opt.textContent = "No users yet";
+    opt.value = "";
+    select.append(opt);
+  }
+  for (const user of state.users) {
+    const opt = document.createElement("option");
+    opt.value = user.id;
+    opt.textContent = user.name;
+    select.append(opt);
+  }
+  select.value = state.userId || "";
+  select.disabled = state.users.length === 0;
+  $("delete-user-btn").disabled = !state.userId;
+}
+
+async function loadUsers(preferId) {
+  state.users = await api("GET", "/api/users");
+  const wanted = preferId || localStorage.getItem(LAST_USER_KEY);
+  const found = state.users.find((u) => u.id === wanted);
+  await selectUser(found ? found.id : state.users[0]?.id || null);
+}
+
+async function selectUser(id) {
+  state.userId = id;
+  if (id) localStorage.setItem(LAST_USER_KEY, id);
+  setEditing(null);
+  fillForm();
+  setStatus("");
+  renderUsers();
+  await loadSessions();
+}
+
+function openNewUserDialog() {
+  $("new-user-name").value = "";
+  $("new-user-error").textContent = "";
+  $("new-user-dialog").showModal();
+  $("new-user-name").focus();
+}
+
+async function createUser(event) {
+  event.preventDefault();
+  const name = $("new-user-name").value.trim();
+  if (!name) {
+    $("new-user-error").textContent = "Enter a name.";
+    return;
+  }
+  try {
+    const user = await api("POST", "/api/users", { name });
+    $("new-user-dialog").close();
+    await loadUsers(user.id);
+  } catch (err) {
+    $("new-user-error").textContent = err.message;
+  }
+}
+
+async function deleteUser() {
+  const user = state.users.find((u) => u.id === state.userId);
+  if (!user) return;
+  const ok = confirm(`Delete ${user.name} and all of their saved counts? This can't be undone.`);
+  if (!ok) return;
+  try {
+    await api("DELETE", `/api/users/${user.id}`);
+    localStorage.removeItem(LAST_USER_KEY);
+    await loadUsers();
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+// ---------- history ----------
+
+async function loadSessions() {
+  state.sessions = state.userId ? await api("GET", `/api/users/${state.userId}/sessions`) : [];
+  renderHistory();
+}
+
+function renderHistory() {
+  const list = $("history-list");
+  const empty = $("history-empty");
+  const exportLink = $("export-link");
+  list.replaceChildren();
+
+  if (!state.userId) {
+    empty.textContent = "Add a user to start saving counts. Each user keeps their own history.";
+  } else if (state.sessions.length === 0) {
+    empty.textContent = "No saved counts yet. Fill in the sheet and choose Save count.";
+  }
+  empty.hidden = Boolean(state.userId && state.sessions.length);
+
+  const canExport = Boolean(state.userId && state.sessions.length);
+  exportLink.href = canExport ? `/api/users/${state.userId}/sessions.csv` : "#";
+  exportLink.setAttribute("aria-disabled", String(!canExport));
+
+  for (const session of state.sessions) {
+    const item = document.createElement("li");
+    item.className = "history-item";
+    if (session.id === state.editingId) item.classList.add("is-editing");
+
+    const text = document.createElement("div");
+    const label = document.createElement("div");
+    label.className = "history-label";
+    label.textContent = session.label || "Untitled count";
+    const date = document.createElement("div");
+    date.className = "history-date";
+    date.textContent = new Date(session.createdAt).toLocaleString("en-SG", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    text.append(label, date);
+
+    const total = document.createElement("div");
+    total.className = "history-total";
+    total.textContent = formatSGD(session.total);
+
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "link-btn";
+    edit.textContent = "Edit";
+    edit.addEventListener("click", () => {
+      fillForm(session.counts, session.label);
+      setEditing(session);
+      setStatus("");
+      $("label-input").focus();
+    });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "link-btn";
+    del.textContent = "Delete";
+    del.addEventListener("click", () => deleteSession(session));
+    actions.append(edit, del);
+
+    item.append(text, total, actions);
+    list.append(item);
+  }
+}
+
+async function deleteSession(session) {
+  if (!confirm(`Delete "${session.label}"? This can't be undone.`)) return;
+  try {
+    await api("DELETE", `/api/sessions/${session.id}`);
+    if (state.editingId === session.id) {
+      setEditing(null);
+      fillForm();
+    }
+    setStatus(`Deleted "${session.label}".`);
+    await loadSessions();
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+// ---------- wiring ----------
+
+function wireEvents() {
+  $("count-form").addEventListener("submit", saveCount);
+  $("count-form").addEventListener("input", recalc);
+
+  // Enter moves to the next count box, so you can type counts in one go.
+  $("grid-body").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !event.target.matches(".count-input")) return;
+    event.preventDefault();
+    const inputs = countInputs();
+    const next = inputs[inputs.indexOf(event.target) + 1];
+    if (next) next.focus();
+    else $("save-btn").focus();
+  });
+
+  $("clear-btn").addEventListener("click", () => {
+    fillForm({}, state.editingId ? $("label-input").value : "");
+    setStatus("");
+  });
+  $("cancel-edit-btn").addEventListener("click", () => {
+    setEditing(null);
+    fillForm();
+    setStatus("");
+  });
+
+  $("user-select").addEventListener("change", (e) => selectUser(e.target.value));
+  $("new-user-btn").addEventListener("click", openNewUserDialog);
+  $("delete-user-btn").addEventListener("click", deleteUser);
+  $("new-user-form").addEventListener("submit", createUser);
+  $("new-user-cancel").addEventListener("click", () => $("new-user-dialog").close());
+}
+
+async function init() {
+  wireEvents();
+  try {
+    state.denominations = await api("GET", "/api/denominations");
+    buildGrid();
+    await loadUsers();
+  } catch (err) {
+    setStatus(`Could not reach the server: ${err.message}`, true);
+  }
+}
+
+init();

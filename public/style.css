@@ -1,0 +1,417 @@
+:root {
+  --paper: #eef0ea;
+  --sheet: #fbfcf8;
+  --ink: #1f2a37;
+  --ink-soft: #5b6672;
+  --rule: #c9cfc4;
+  --action: #0f5c5c;
+  --action-ink: #ffffff;
+  --danger: #a3302a;
+
+  /* Portrait-series note colours and coin metals */
+  --n10000: #b8902c;
+  --n1000: #6b4a9a;
+  --n100: #d9822b;
+  --n50: #2d6cb5;
+  --n10: #c2352e;
+  --n5: #3f8f4a;
+  --n2: #8a4a9e;
+  --brass: #c4a24a;
+  --silver: #a7adb0;
+
+  --font: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.563rem;
+  --step-4: 2.441rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--step-0);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: var(--step-2);
+}
+
+h2 {
+  font-size: var(--step-1);
+}
+
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding: 1rem clamp(1rem, 4vw, 2.5rem);
+  border-bottom: 1px solid var(--rule);
+}
+
+.user-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.user-controls label {
+  color: var(--ink-soft);
+}
+
+select,
+input {
+  font: inherit;
+  color: inherit;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.45rem 0.6rem;
+}
+
+select {
+  min-width: 10rem;
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-block;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0.5rem 0.95rem;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+.btn-primary:hover {
+  background: #0b4848;
+}
+
+.btn-primary:disabled {
+  background: var(--rule);
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--rule);
+}
+
+.btn-quiet:hover {
+  border-color: var(--ink-soft);
+}
+
+.btn-danger {
+  color: var(--danger);
+}
+
+.btn[aria-disabled="true"],
+.btn-quiet:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.link-btn {
+  font: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--action);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- layout ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 2.5rem);
+  align-items: start;
+  padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem) 3rem;
+}
+
+.sheet {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 1.25rem 1.25rem 0;
+}
+
+.sheet-head {
+  margin-bottom: 1rem;
+}
+
+.editing-note {
+  margin: 0.35rem 0 0;
+  color: var(--ink-soft);
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+
+.field span {
+  color: var(--ink-soft);
+}
+
+/* ---------- denomination grid ---------- */
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.grid th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--ink-soft);
+  padding: 0 0 0.4rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.grid td {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid #e3e7df;
+}
+
+.grid .num {
+  text-align: right;
+}
+
+.grid tr.group-start td {
+  border-top: 2px solid var(--rule);
+}
+
+.denom {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+/* The colour band: a little slice of the real note or coin. */
+.swatch {
+  width: 2.25rem;
+  height: 1.1rem;
+  border-radius: 2px;
+  background: var(--band);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+
+.swatch.coin {
+  width: 1.1rem;
+  border-radius: 50%;
+  margin: 0 0.575rem;
+}
+
+.count-input {
+  width: 6.5rem;
+  text-align: right;
+}
+
+.count-input[aria-invalid="true"] {
+  border-color: var(--danger);
+  background: #fbeceb;
+}
+
+.line-total {
+  color: var(--ink-soft);
+}
+
+.line-total.has-value {
+  color: var(--ink);
+}
+
+/* ---------- totals ---------- */
+.totals {
+  position: sticky;
+  bottom: 0;
+  background: var(--sheet);
+  padding: 1rem 0 1.25rem;
+  border-top: 2px solid var(--ink);
+  margin-top: 0.5rem;
+}
+
+.subtotals {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.subtotals div {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.subtotals dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.grand {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0.35rem 0 1rem;
+}
+
+.grand-label {
+  font-size: var(--step-1);
+}
+
+#grand-total {
+  font-size: var(--step-4);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.status {
+  min-height: 1.45em;
+  margin: 0.6rem 0 0;
+  color: var(--action);
+}
+
+.status.is-error,
+.error {
+  color: var(--danger);
+}
+
+/* ---------- history ---------- */
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.history-item.is-editing {
+  background: linear-gradient(90deg, rgb(15 92 92 / 0.08), transparent);
+  box-shadow: inset 3px 0 0 var(--action);
+  padding-left: 0.75rem;
+}
+
+.history-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.history-date {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.history-total {
+  font-size: var(--step-1);
+  font-weight: 600;
+  text-align: right;
+}
+
+.history-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 1rem;
+}
+
+.empty {
+  color: var(--ink-soft);
+  max-width: 40ch;
+}
+
+/* ---------- dialog ---------- */
+dialog {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 1.5rem;
+  width: min(24rem, calc(100vw - 2rem));
+  color: var(--ink);
+  background: var(--sheet);
+}
+
+dialog::backdrop {
+  background: rgb(31 42 55 / 0.4);
+}
+
+dialog h2 {
+  margin-bottom: 1rem;
+}
+
+.error {
+  min-height: 1.45em;
+  margin: 0 0 0.75rem;
+}
+
+/* ---------- small screens ---------- */
+@media (max-width: 52rem) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 26rem) {
+  .count-input {
+    width: 4.75rem;
+  }
+  .denom {
+    font-size: var(--step-0);
+  }
+  .swatch {
+    width: 1.6rem;
+  }
+}

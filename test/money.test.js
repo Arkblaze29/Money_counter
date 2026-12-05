@@ -1,0 +1,81 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  DENOMINATIONS,
+  lineTotal,
+  sessionTotal,
+  formatSGD,
+  validateCounts,
+  toCSV,
+} = require("../src/money");
+
+test("DENOMINATIONS lists SGD notes and coins in cents, largest first", () => {
+  const cents = DENOMINATIONS.map((d) => d.cents);
+  assert.deepEqual(
+    cents,
+    [1000000, 100000, 10000, 5000, 1000, 500, 200, 100, 50, 20, 10, 5],
+  );
+  assert.equal(DENOMINATIONS.filter((d) => d.kind === "note").length, 7);
+  assert.equal(DENOMINATIONS.filter((d) => d.kind === "coin").length, 5);
+});
+
+test("lineTotal multiplies denomination by count", () => {
+  assert.equal(lineTotal(5000, 3), 15000);
+  assert.equal(lineTotal(10, 0), 0);
+});
+
+test("sessionTotal sums every line exactly, even with coins", () => {
+  // 3 x 10c + 1 x 20c = 50c (would be 0.5000000000000001 with floats)
+  assert.equal(sessionTotal({ 10: 3, 20: 1 }), 50);
+  assert.equal(sessionTotal({ 5000: 2, 100: 1, 5: 1 }), 10105);
+  assert.equal(sessionTotal({}), 0);
+});
+
+test("formatSGD formats cents as dollars", () => {
+  assert.equal(formatSGD(0), "$0.00");
+  assert.equal(formatSGD(50), "$0.50");
+  assert.equal(formatSGD(123450), "$1,234.50");
+  assert.equal(formatSGD(1000000), "$10,000.00");
+});
+
+test("validateCounts fills missing denominations with 0", () => {
+  const result = validateCounts({ 5000: 2 });
+  assert.equal(result.ok, true);
+  assert.equal(result.counts["5000"], 2);
+  assert.equal(result.counts["10"], 0);
+  assert.equal(Object.keys(result.counts).length, DENOMINATIONS.length);
+});
+
+test("validateCounts rejects bad input", () => {
+  assert.equal(validateCounts(null).ok, false);
+  assert.equal(validateCounts([1, 2]).ok, false);
+  assert.equal(validateCounts({ 300: 1 }).ok, false, "unknown denomination");
+  assert.equal(validateCounts({ 5000: -1 }).ok, false, "negative");
+  assert.equal(validateCounts({ 5000: 1.5 }).ok, false, "fraction");
+  assert.equal(validateCounts({ 5000: "2" }).ok, false, "string");
+  assert.equal(validateCounts({ 5000: 10_000_001 }).ok, false, "too large");
+});
+
+test("toCSV writes a header, one row per session, and escapes labels", () => {
+  const csv = toCSV([
+    {
+      createdAt: "2026-12-06T10:00:00.000Z",
+      label: 'Till "A", close',
+      counts: { 5000: 2, 10: 3 },
+    },
+    {
+      createdAt: "2026-12-06T11:00:00.000Z",
+      label: "=SUM(A1)",
+      counts: {},
+    },
+  ]);
+  const lines = csv.trim().split("\r\n");
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^Date,Label,\$10000,.*,5c,Total$/);
+  const local = new Date("2026-12-06T10:00:00.000Z");
+  const hh = String(local.getHours()).padStart(2, "0");
+  assert.match(lines[1], new RegExp(`^2026-12-\\d{2} ${hh}:00,"Till ""A"", close",0,0,0,2,`));
+  assert.match(lines[1], /,100\.30$/);
+  // Labels that would run as spreadsheet formulas are neutralised.
+  assert.match(lines[2], /,"'=SUM\(A1\)",/);
+});

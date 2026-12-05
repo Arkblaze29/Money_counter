@@ -189,9 +189,25 @@ select {
 }
 
 /* ---------- denomination grid ---------- */
+/* Fixed layout: column widths come from the header row, not from the
+   amounts typed in, so the inputs don't move as totals get longer. */
 .grid {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.grid .col-count {
+  width: 7.5rem;
+}
+
+/* Fits $9,999,999.99; anything longer wraps inside the cell. */
+.grid .col-amount {
+  width: 9rem;
+}
+
+.line-total {
+  overflow-wrap: anywhere;
 }
 
 .grid th {
@@ -268,7 +284,8 @@ select {
 
 .subtotals {
   display: flex;
-  gap: 1.5rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
   margin: 0;
   color: var(--ink-soft);
 }
@@ -285,6 +302,8 @@ select {
 
 .grand {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
   align-items: baseline;
   justify-content: space-between;
   margin: 0.35rem 0 1rem;
@@ -295,6 +314,8 @@ select {
 }
 
 #grand-total {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--step-4);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -400,13 +421,20 @@ dialog h2 {
 /* ---------- small screens ---------- */
 @media (max-width: 52rem) {
   .layout {
-    grid-template-columns: 1fr;
+    /* minmax(0, …) so long totals can't stretch the page sideways */
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 26rem) {
   .count-input {
     width: 4.75rem;
+  }
+  .grid .col-count {
+    width: 5.5rem;
+  }
+  .grid .col-amount {
+    width: 7rem;
   }
   .denom {
     font-size: var(--step-0);

@@ -21,8 +21,23 @@ function parseSessionBody(body) {
   return { label, counts: result.counts };
 }
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// Blocks DNS rebinding: a web page whose domain has been pointed at
+// 127.0.0.1 still sends its own domain in the Host header, so only
+// requests addressed to a local hostname are answered.
+function requireLocalHost(req, res, next) {
+  const host = (req.headers.host || "").toLowerCase();
+  const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
+  if (!LOCAL_HOSTNAMES.has(hostname)) {
+    return res.status(403).json({ error: "open the app at http://localhost" });
+  }
+  next();
+}
+
 function createApp(store) {
   const app = express();
+  app.use(requireLocalHost);
   app.use(express.json());
   app.use(express.static(path.join(__dirname, "public")));
 
@@ -66,7 +81,8 @@ function createApp(store) {
   });
 
   app.get("/api/users/:id/sessions.csv", requireUser, (req, res) => {
-    const safeName = req.user.name.replace(/[^\w-]+/g, "_");
+    // Keep letters and digits from any script; res.attachment encodes them.
+    const safeName = req.user.name.replace(/[^\p{L}\p{N}_-]+/gu, "_");
     res.attachment(`money-counter-${safeName}.csv`);
     res.type("text/csv");
     res.send(toCSV(store.listSessions(req.user.id)));
@@ -96,7 +112,8 @@ function createApp(store) {
   });
 
   // Malformed JSON bodies and anything unexpected.
-  app.use((err, req, res, next) => {
+  // Express only treats a 4-argument function as an error handler.
+  app.use((err, req, res, _next) => {
     if (err.type === "entity.parse.failed") {
       return res.status(400).json({ error: "request body is not valid JSON" });
     }
@@ -109,7 +126,13 @@ function createApp(store) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  const store = new Store(process.env.DB_FILE || path.join(__dirname, "data", "db.json"));
+  let store;
+  try {
+    store = new Store(process.env.DB_FILE || path.join(__dirname, "data", "db.json"));
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
   createApp(store).listen(port, "127.0.0.1", () => {
     console.log(`Money Counter running at http://localhost:${port}`);
   });

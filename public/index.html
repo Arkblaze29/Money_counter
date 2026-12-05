@@ -14,7 +14,9 @@
         <label for="user-select">Counting as</label>
         <select id="user-select"></select>
         <button type="button" id="new-user-btn" class="btn btn-quiet">New user</button>
-        <button type="button" id="delete-user-btn" class="btn btn-quiet btn-danger">Delete user</button>
+        <button type="button" id="delete-user-btn" class="btn btn-quiet btn-danger">
+          Delete user
+        </button>
       </div>
     </header>
 
@@ -30,7 +32,13 @@
 
         <label class="field">
           <span>Label</span>
-          <input id="label-input" type="text" maxlength="100" placeholder="e.g. Till close" autocomplete="off" />
+          <input
+            id="label-input"
+            type="text"
+            maxlength="100"
+            placeholder="e.g. Till close"
+            autocomplete="off"
+          />
         </label>
 
         <form id="count-form" novalidate>
@@ -47,8 +55,14 @@
 
           <div class="totals">
             <dl class="subtotals">
-              <div><dt>Notes</dt><dd id="notes-total">$0.00</dd></div>
-              <div><dt>Coins</dt><dd id="coins-total">$0.00</dd></div>
+              <div>
+                <dt>Notes</dt>
+                <dd id="notes-total">$0.00</dd>
+              </div>
+              <div>
+                <dt>Coins</dt>
+                <dd id="coins-total">$0.00</dd>
+              </div>
             </dl>
             <p class="grand">
               <span class="grand-label">Total</span>
@@ -66,7 +80,7 @@
       <section class="history" aria-labelledby="history-title">
         <div class="history-head">
           <h2 id="history-title">Saved counts</h2>
-          <a id="export-link" class="btn btn-quiet" href="#" download>Export CSV</a>
+          <a id="export-link" class="btn btn-quiet" download aria-disabled="true">Export CSV</a>
         </div>
         <ol id="history-list" class="history-list"></ol>
         <p id="history-empty" class="empty" hidden></p>

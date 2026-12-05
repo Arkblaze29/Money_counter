@@ -11,10 +11,7 @@ const {
 
 test("DENOMINATIONS lists SGD notes and coins in cents, largest first", () => {
   const cents = DENOMINATIONS.map((d) => d.cents);
-  assert.deepEqual(
-    cents,
-    [1000000, 100000, 10000, 5000, 1000, 500, 200, 100, 50, 20, 10, 5],
-  );
+  assert.deepEqual(cents, [1000000, 100000, 10000, 5000, 1000, 500, 200, 100, 50, 20, 10, 5]);
   assert.equal(DENOMINATIONS.filter((d) => d.kind === "note").length, 7);
   assert.equal(DENOMINATIONS.filter((d) => d.kind === "coin").length, 5);
 });
@@ -73,8 +70,11 @@ test("toCSV writes a header, one row per session, and escapes labels", () => {
   assert.equal(lines.length, 3);
   assert.match(lines[0], /^Date,Label,\$10000,.*,5c,Total$/);
   const local = new Date("2026-12-06T10:00:00.000Z");
-  const hh = String(local.getHours()).padStart(2, "0");
-  assert.match(lines[1], new RegExp(`^2026-12-\\d{2} ${hh}:00,"Till ""A"", close",0,0,0,2,`));
+  const p = (n) => String(n).padStart(2, "0");
+  // Built from local getters so it passes in any time zone, including
+  // half-hour offsets like UTC+5:30.
+  const when = `2026-12-${p(local.getDate())} ${p(local.getHours())}:${p(local.getMinutes())}`;
+  assert.ok(lines[1].startsWith(`${when},"Till ""A"", close",0,0,0,2,`), lines[1]);
   assert.match(lines[1], /,100\.30$/);
   // Labels that would run as spreadsheet formulas are neutralised.
   assert.match(lines[2], /,"'=SUM\(A1\)",/);

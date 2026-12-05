@@ -23,6 +23,7 @@ const state = {
   userId: null,
   sessions: [],
   editingId: null,
+  saving: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -131,7 +132,7 @@ function recalc() {
   $("notes-total").textContent = formatSGD(notes);
   $("coins-total").textContent = formatSGD(coins);
   $("grand-total").textContent = formatSGD(notes + coins);
-  $("save-btn").disabled = !valid || !state.userId;
+  updateSaveButton();
   if (!valid) setStatus("Counts must be whole numbers, 0 or more.", true);
   else if ($("status").classList.contains("is-error")) setStatus("");
   return { counts, valid };
@@ -159,11 +160,19 @@ function defaultLabel() {
   return "Count " + now.toLocaleString("en-SG", { dateStyle: "medium", timeStyle: "short" });
 }
 
+function updateSaveButton() {
+  const invalid = document.querySelector('.count-input[aria-invalid="true"]');
+  $("save-btn").disabled = Boolean(invalid) || !state.userId || state.saving;
+}
+
 async function saveCount(event) {
   event.preventDefault();
+  if (state.saving) return; // a double click must not save twice
   const { counts, valid } = recalc();
   if (!valid || !state.userId) return;
   const label = $("label-input").value.trim() || defaultLabel();
+  state.saving = true;
+  updateSaveButton();
   try {
     if (state.editingId) {
       await api("PUT", `/api/sessions/${state.editingId}`, { label, counts });
@@ -177,6 +186,9 @@ async function saveCount(event) {
     await loadSessions();
   } catch (err) {
     setStatus(err.message, true);
+  } finally {
+    state.saving = false;
+    updateSaveButton();
   }
 }
 
@@ -259,7 +271,12 @@ async function deleteUser() {
 // ---------- history ----------
 
 async function loadSessions() {
-  state.sessions = state.userId ? await api("GET", `/api/users/${state.userId}/sessions`) : [];
+  const userId = state.userId;
+  const sessions = userId ? await api("GET", `/api/users/${userId}/sessions`) : [];
+  // The user may have switched profiles while this request was in flight;
+  // a late answer for the old user must not replace the new user's list.
+  if (userId !== state.userId) return;
+  state.sessions = sessions;
   renderHistory();
 }
 
@@ -277,7 +294,9 @@ function renderHistory() {
   empty.hidden = Boolean(state.userId && state.sessions.length);
 
   const canExport = Boolean(state.userId && state.sessions.length);
-  exportLink.href = canExport ? `/api/users/${state.userId}/sessions.csv` : "#";
+  // A link with no href can't be focused or followed, so Enter does nothing.
+  if (canExport) exportLink.href = `/api/users/${state.userId}/sessions.csv`;
+  else exportLink.removeAttribute("href");
   exportLink.setAttribute("aria-disabled", String(!canExport));
 
   for (const session of state.sessions) {

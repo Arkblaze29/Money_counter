@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { createApp } = require("../server");
@@ -102,6 +103,35 @@ test("full flow: users, sessions, isolation, CSV, persistence", async () => {
   // Delete session
   assert.equal((await api("DELETE", `/api/sessions/${created.json.id}`)).status, 204);
   assert.equal((await api("DELETE", `/api/sessions/${created.json.id}`)).status, 404);
+});
+
+// fetch() won't let us set Host, so use http.request directly.
+function getWithHost(host, urlPath) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: "127.0.0.1", port: server.address().port, path: urlPath, headers: { Host: host } },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+test("requests addressed to another hostname are refused (DNS rebinding)", async () => {
+  const port = server.address().port;
+  assert.equal(await getWithHost(`evil.example:${port}`, "/api/users"), 403);
+  assert.equal(await getWithHost(`evil.example:${port}`, "/"), 403);
+  assert.equal(await getWithHost(`localhost:${port}`, "/api/users"), 200);
+  assert.equal(await getWithHost(`[::1]:${port}`, "/api/users"), 200);
+});
+
+test("CSV file name keeps non-Latin user names", async () => {
+  const user = (await api("POST", "/api/users", { name: "陈" })).json;
+  const csv = await api("GET", `/api/users/${user.id}/sessions.csv`);
+  assert.match(csv.headers.get("content-disposition"), /money-counter-%E9%99%88\.csv/);
 });
 
 test("malformed JSON gets a 400, not a crash", async () => {
